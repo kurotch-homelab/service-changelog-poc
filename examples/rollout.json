@@ -1,0 +1,12 @@
+{
+  "first_run_limit": 2,
+  "action_notices": true,
+  "services": [
+    {
+      "name": "架空例・共有サービス",
+      "url": "https://updates.example.invalid/changelog",
+      "plan": "架空 Business",
+      "use_case": "社内ファイルを部署限定で共有"
+    }
+  ]
+}

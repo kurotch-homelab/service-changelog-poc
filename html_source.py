@@ -1,5 +1,6 @@
 """Read static changelogs and resolve model-selected rows back to publisher text."""
 from dataclasses import dataclass
+from collections import Counter
 from hashlib import sha256
 from html.parser import HTMLParser
 import json
@@ -17,6 +18,9 @@ filters, and teasers unrelated to updates. Group the changes of a version into o
 Return JSON {"entries":[{"title_row":INTEGER,"evidence_rows":[INTEGER,...]}]}.
 Use the publisher's most specific stable heading, or the lead text row for a headingless entry.
 Select its substantive source rows only, including all distinct changes shown for the release.
+Include terms that qualify each change: covered plans, automatic defaults unless an administrator
+declines or asks to keep an existing setting, instructions, choice deadlines and rollout dates.
+Retain these rows even without the literal word opt-out, in Japanese or English.
 For a self-contained single-line update, its title row can also be the evidence row.
 Row indices are zero-based. Do not generate titles, dates, links, or facts. For an unsupported,
 empty or script-only page return {"entries":[]}."""
@@ -36,6 +40,7 @@ class Frame:
     anchor: str
     heading: str
     href: str
+    own_anchor: bool = False
 
 
 def safe_page(url):
@@ -61,7 +66,8 @@ class Reader(HTMLParser):
         if text and len(self.rows) < MAX_ROWS and self.size + len(text) <= MAX_CHARS:
             context = self.stack[-1]
             link = next(iter(self.links)) if len(self.links) == 1 else ""
-            self.rows.append(dict(text=text, heading=context.heading, link=link or context.anchor))
+            self.rows.append(dict(text=text, heading=context.heading, link=link or context.anchor,
+                                  permalink=bool(link or context.own_anchor)))
             self.size += len(text)
         self.parts = []
         self.links.clear()
@@ -90,7 +96,7 @@ class Reader(HTMLParser):
                 href = target
         if tag not in VOID:
             self.stack.append(Frame(tag, skip, parent.main or main, anchor,
-                                    tag if re.fullmatch(r"h[1-6]", tag) else parent.heading, href))
+                                    tag if re.fullmatch(r"h[1-6]", tag) else parent.heading, href, bool(fragment)))
 
     def handle_endtag(self, tag):
         for i in range(len(self.stack)-1, 0, -1):
@@ -172,4 +178,12 @@ class Page:
         items.sort()
         if any(end >= following[0] for (_, end, _), following in zip(items, items[1:])):
             raise Problem("interleaved HTML updates")
-        return [item for _, _, item in items]
+        releases = [item for _, _, item in items]
+        counts = Counter(item["link"] for item in releases)
+        for start, _, item in items:
+            link = item["link"]
+            if link != url and self.rows[start]["permalink"] and counts[link] == 1:
+                # A dedicated source link survives corrections to the headline itself.
+                item["legacy_id"] = item["id"]
+                item["id"] = "html-link:" + sha256(json.dumps([url, link]).encode()).hexdigest()
+        return releases

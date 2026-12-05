@@ -38,7 +38,7 @@ class HtmlTests(unittest.TestCase):
 
     def run_once(self):
         def assess(s, item):
-            return {"changes": [dict(evidence=item["notes"].splitlines()[-1],
+            return {"changes": [dict(evidence=item["notes"].splitlines()[-1], rollout=None,
                                      category="新機能・改善", summary=item["title"],
                                      why="検証環境が対象です。", action="", deadline_quote="")]}
         with contextlib.redirect_stderr(io.StringIO()):
@@ -134,7 +134,7 @@ class HtmlTests(unittest.TestCase):
 
     def test_duplicate_or_ungrounded_changes_are_retried(self):
         item = {"notes":"Added audit logs. Fixed date display."}
-        first = dict(category="セキュリティ", evidence="Added audit logs.", summary="監査ログを追加。",
+        first = dict(category="セキュリティ", evidence="Added audit logs.", summary="監査ログを追加。", rollout=None,
                      why="監査手順に関係します。", action="", deadline_quote="")
         for second in [dict(first, evidence="audit logs", category="新機能・改善", summary="監査機能を改善。"),
                        dict(first, evidence="A claim absent from the source.")]:
