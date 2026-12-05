@@ -56,6 +56,20 @@ jobs:
           version=${GITHUB_REF_NAME#v}
           printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
           printf '%s' "$GH_TOKEN" | helm registry login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          # A release must use fresh tags in both packages, including after a partial push.
+          for pkg in service-changelog-poc charts%2Fservice-changelog-poc; do
+            endpoint="orgs/$GITHUB_REPOSITORY_OWNER/packages/container/$pkg/versions"
+            code=$(curl -sS -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $GH_TOKEN" "$GITHUB_API_URL/$endpoint")
+            case "$code" in
+              404) continue ;;
+              200) gh api --paginate "$endpoint" --jq '.[].metadata.container.tags[]?' > "$RUNNER_TEMP/tags" ;;
+              *) echo "Unable to check existing versions for $pkg (HTTP $code)" >&2; exit 1 ;;
+            esac
+            if grep -Fxq "$version" "$RUNNER_TEMP/tags"; then
+              echo "$pkg:$version already exists" >&2
+              exit 1
+            fi
+          done
           docker push "$IMAGE:$version"
           helm push "service-changelog-poc-$version.tgz" oci://ghcr.io/kurotch-homelab/charts
   public-pull:

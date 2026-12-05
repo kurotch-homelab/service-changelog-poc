@@ -11,7 +11,7 @@ helm package "$chart" -d "$tmp"
 helm template digest "$tmp"/*.tgz > "$tmp/default.yaml"
 helm template daily "$chart" --set fixture=false,post=true,oauth.secretName=model,slack.secretName=delivery \
   --set persistence.existingClaim=my-state,timeZone=Asia/Tokyo,image.repository=local/test,image.tag=custom \
-  --set-string 'schedule=15 10 * * *' --set-file servicesJson=services.json > "$tmp/custom.yaml"
+  --set-string 'schedule=15 10 * * *' --set-file servicesJson=examples/rollout.json > "$tmp/custom.yaml"
 /usr/bin/python3 - "$tmp" "$chart" <<'PY'
 import json, pathlib, sys, yaml
 tmp, chart = map(pathlib.Path, sys.argv[1:])
@@ -24,7 +24,8 @@ for name in ("default", "custom"):
     volumes = {v["name"]:v for v in pod["volumes"]}
     mounts = {v["name"]:v["mountPath"] for v in container["volumeMounts"]}
     config = docs["ConfigMap"]
-    assert json.loads(config["data"]["services.json"]) == json.loads(pathlib.Path("services.json").read_text())
+    expected_config = "services.json" if name == "default" else "examples/rollout.json"
+    assert json.loads(config["data"]["services.json"]) == json.loads(pathlib.Path(expected_config).read_text())
     assert volumes["config"]["configMap"]["name"] == config["metadata"]["name"]
     assert args[args.index("--config")+1] == mounts["config"] + "/services.json"
     assert args[args.index("--state")+1] == mounts["state"] + "/monitor.sqlite"
