@@ -1,0 +1,20 @@
+{
+  "https://github.com/anthropics/claude-code/releases.atom": {
+    "atom": "<feed xmlns=\"http://www.w3.org/2005/Atom\"><entry><title>架空例 v2.1.337</title><link href=\"https://github.com/anthropics/claude-code/releases/tag/v2.1.337\"/><content type=\"html\">Fictional example: interactive review now shows the name of the selected file.</content></entry></feed>",
+    "assessment": {
+      "summary": "対話レビューの画面に選択中のファイル名が表示されます。",
+      "why": "開発端末でレビュー対象を確認しやすくなります。",
+      "action": "",
+      "deadline_quote": ""
+    }
+  },
+  "https://github.com/cli/cli/releases.atom": {
+    "atom": "<feed xmlns=\"http://www.w3.org/2005/Atom\"><entry><title>架空例 v2.106.1</title><link href=\"https://github.com/cli/cli/releases/tag/v2.106.1\"/><content type=\"html\">Fictional example: the legacy release-list field will be removed. Migrate CI consumers by 2030-06-30.</content></entry></feed>",
+    "assessment": {
+      "summary": "リリース一覧の旧フィールドが廃止されます。",
+      "why": "旧フィールドを参照する夜間CIは一覧を取得できなくなります。",
+      "action": "夜間CIの参照項目を確認し、該当するジョブを新形式で試験してください。",
+      "deadline_quote": "Migrate CI consumers by 2030-06-30."
+    }
+  }
+}
