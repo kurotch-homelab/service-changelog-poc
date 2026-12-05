@@ -1,0 +1,122 @@
+{
+  "https://github.com/anthropics/claude-code/releases.atom": {
+    "atom": "<feed xmlns=\"http://www.w3.org/2005/Atom\"><entry><title>架空例 v2.1.337</title><link href=\"https://github.com/anthropics/claude-code/releases/tag/v2.1.337\"/><content type=\"html\">Fictional example: interactive review now shows the name of the selected file.</content></entry></feed>",
+    "assessment": {
+      "changes": [
+        {
+          "summary": "対話レビューの画面に選択中のファイル名が表示されます。",
+          "why": "開発端末でレビュー対象を確認しやすくなります。",
+          "action": "",
+          "deadline_quote": "",
+          "category": "新機能・改善",
+          "evidence": "interactive review now shows the name of the selected file",
+          "rollout": null
+        }
+      ]
+    }
+  },
+  "https://github.com/cli/cli/releases.atom": {
+    "atom": "<feed xmlns=\"http://www.w3.org/2005/Atom\"><entry><title>架空例 v2.106.1</title><link href=\"https://github.com/cli/cli/releases/tag/v2.106.1\"/><content type=\"html\">Fictional example: the legacy release-list field will be removed. Migrate CI consumers by 2030-06-30. Fixed duplicate rows in release listings.</content></entry></feed>",
+    "assessment": {
+      "changes": [
+        {
+          "summary": "リリース一覧の旧フィールドが廃止されます。",
+          "why": "旧フィールドを参照する夜間CIは一覧を取得できなくなります。",
+          "action": "夜間CIの参照項目を確認し、該当するジョブを新形式で試験してください。",
+          "deadline_quote": "Migrate CI consumers by 2030-06-30.",
+          "category": "廃止・互換性",
+          "evidence": "the legacy release-list field will be removed. Migrate CI consumers by 2030-06-30.",
+          "rollout": null
+        },
+        {
+          "category": "不具合修正",
+          "evidence": "Fixed duplicate rows in release listings.",
+          "summary": "リリース一覧の重複行が修正されました。",
+          "why": "夜間CIの一覧集計で二重計上を避けられます。",
+          "action": "",
+          "deadline_quote": "",
+          "rollout": null
+        }
+      ]
+    }
+  },
+  "https://claude.com/changelog": {
+    "html": "<main><h2><a href=\"/changelog/inference-hooks-check-uploaded-files\">Inference hooks can now check uploaded files</a></h2><p>now in beta … deny covered file uploads in claude.ai before Claude stores them</p></main>",
+    "discovery": {
+      "entries": [
+        {
+          "title_row": 0,
+          "evidence_rows": [
+            1
+          ]
+        }
+      ]
+    },
+    "assessment": {
+      "changes": [
+        {
+          "category": "セキュリティ",
+          "evidence": "deny covered file uploads in claude.ai before Claude stores them",
+          "summary": "ベータ版で、対象ファイルのアップロードを保存前に拒否できます。",
+          "why": "社内ファイルの持ち出し対策を検証する環境に関係します。",
+          "action": "検証環境で対象ファイルが保存前に拒否されるか確認してください。",
+          "deadline_quote": "",
+          "rollout": null
+        }
+      ]
+    }
+  },
+  "https://updates.example.invalid/changelog": {
+    "html": "<main><h2 id=\"share\">Fictional release: sharing defaults</h2><p>Business workspaces</p><p>Shared links will become visible to all workspace members by default.</p><p>Select Keep current access in Admin settings.</p><p>To retain existing behavior, submit your selection by May 10, 2031.</p><p>Rollout starts June 1, 2031.</p></main>",
+    "discovery": {
+      "entries": [
+        {
+          "title_row": 0,
+          "evidence_rows": [
+            1,
+            2,
+            3,
+            4,
+            5
+          ]
+        }
+      ]
+    },
+    "assessment": {
+      "changes": [
+        {
+          "category": "セキュリティ",
+          "evidence": "Business workspaces\nShared links will become visible to all workspace members by default.\nSelect Keep current access in Admin settings.\nTo retain existing behavior, submit your selection by May 10, 2031.\nRollout starts June 1, 2031.",
+          "summary": "共有リンクの既定の公開範囲が広がります。",
+          "why": "全社共有前にアクセス基準との整合を判断する必要があります。",
+          "action": "",
+          "deadline_quote": "",
+          "rollout": {
+            "kind": "default_on",
+            "applies": "yes",
+            "audience": "Business workspaces",
+            "consequence": "Shared links will become visible to all workspace members by default.",
+            "steps": "Select Keep current access in Admin settings.",
+            "cutoff": "To retain existing behavior, submit your selection by May 10, 2031.",
+            "effective": "Rollout starts June 1, 2031.",
+            "choice": "To retain existing behavior"
+          }
+        }
+      ]
+    },
+    "plan_responses": {
+      "架空 Business": [
+        "yes",
+        "全社共有前にアクセス基準との整合を判断する必要があります。"
+      ],
+      "架空 Personal": [
+        "no",
+        "告知対象は Business ワークスペースです。"
+      ],
+      "*": [
+        "unknown",
+        "契約情報から対象ワークスペースか確定できません。"
+      ]
+    }
+  }
+}
