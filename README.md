@@ -1,6 +1,25 @@
 # service-changelog-poc
 
-情シス向けの日次リリース確認ツール。Claude Code と GitHub CLI の公式 GitHub Releases から新着を取得し、登録した契約・用途への影響を Claude Code CLI で日本語に要約します。サービスごとに短いダイジェストを作成し、作業が必要な場合は別メッセージに対象・理由・次の対応を載せます。
+公式の更新履歴を読み、情シス向けの日本語 Slack 日報を作ります。通常の HTML ページは URL を登録すると、Claude Code CLI が本文から個々のリリースを抽出します。既定の設定は Claude の HTML 更新履歴と、Claude Code・GitHub CLI の公式 Atom です。[Claude の更新履歴](https://claude.com/changelog)
+
+日報は「サービス → 変更カテゴリ → 個々の変更」の順で、各項目に利用への影響と出典を付けます。分類は廃止・互換性、料金・プラン、セキュリティ、新機能・改善、不具合修正、その他です。同じリリース内の変更も個別に分類します。登録した契約・用途から具体的な作業が生じる場合は、理由と次の対応を別の通知で示します。
+
+## HTML の更新履歴を登録する
+
+`services.json` の `services` に次の形式で追加します。契約と用途は架空の記入例です。
+
+```json
+{
+  "name": "Claude",
+  "url": "https://claude.com/changelog",
+  "plan": "架空の法人契約C（例）",
+  "use_case": "社内ファイルのアップロード制御を検証"
+}
+```
+
+公開 HTTPS ページの最終 URL を指定します。HTML の取得先はこの URL だけです。スクリプト、ナビゲーション等を除き、main があればその範囲を優先します。入力上限は取得 2 MiB、先頭から最大200行・本文計24,000文字・1行1,000文字です。モデルには行番号、本文、見出しレベル、出典アンカーを渡し、変更単位のタイトル行と根拠行を選ばせます。表示するリンクは元ページの同一オリジンのリンク、実在する断片 ID、または登録 URL を使用します。新着が先頭にあり、サーバーが本文を HTML として返すページを想定しています。
+
+同じ可読内容の再取得では抽出を省略します。本文の前にお知らせが挿入されて行番号が動いても、元ページ URL、出典リンク、原文タイトルから生成した ID で照合します。公開元がタイトルやリンクを変更した場合は別項目として検出することがあります。日付が必要な通知では該当する変更の根拠本文から期限の引用を検証します。抽出結果が空、範囲外、別の見出しにまたがる場合や、JavaScript が必須で本文が取得できない場合はエラー終了し、そのページの取得位置を維持します。
 
 ## まず架空の通知を確認する
 
@@ -11,16 +30,27 @@ python3 monitor.py --fixture
 python3 -m unittest -v
 ```
 
-fixture は通信・認証・状態保存を使わず、同梱の Atom と固定の評価結果を本体の整形・配信待ち処理に通します。契約名、用途、変更内容、期限はすべて架空です。リンクは表示例として実在するリリースを指しています。
+fixture は通信・認証・状態保存を使わず、本体と同じ抽出検証・整形・配信待ち処理を通ります。Claude の HTML には実ページの見出し・根拠の短い抜粋を収録しています。抽出する行と日本語評価は固定です。Atom の変更内容と期限、全サービスの契約・用途は架空です。以下は日報と個別通知の抜粋です。
 
 ```text
-サービス更新｜GitHub CLI（1件）
-架空例 v2.106.1　リリース一覧の旧フィールドが廃止されます。
+■ Claude
+【セキュリティ】
+• ベータ版で、対象ファイルのアップロードを保存前に拒否できます。
+利用への影響　社内ファイルの持ち出し対策を検証する環境に関係します。
+<https://claude.com/changelog/inference-hooks-check-uploaded-files|公式リリース>
+
+■ GitHub CLI
+【廃止・互換性】
+• リリース一覧の旧フィールドが廃止されます。
 利用への影響　旧フィールドを参照する夜間CIは一覧を取得できなくなります。
+<https://github.com/cli/cli/releases/tag/v2.106.1|公式リリース>
+【不具合修正】
+• リリース一覧の重複行が修正されました。
+利用への影響　夜間CIの一覧集計で二重計上を避けられます。
 <https://github.com/cli/cli/releases/tag/v2.106.1|公式リリース>
 
 対応依頼｜GitHub CLI
-架空例 v2.106.1
+リリース一覧の旧フィールドが廃止されます。
 対象　架空の契約B（例）／夜間CIでのリリース一覧取得
 理由　旧フィールドを参照する夜間CIは一覧を取得できなくなります。
 次の対応　夜間CIの参照項目を確認し、該当するジョブを新形式で試験してください。
@@ -32,10 +62,10 @@ fixture は通信・認証・状態保存を使わず、同梱の Atom と固定
 
 1. 公式 Claude Code CLI を導入し、`claude --version` と `claude --help` を確認します。検証版は 2.1.337 です。[公式セットアップ](https://code.claude.com/docs/en/setup)
 2. 録画・ログ収集のない個人端末で `claude setup-token` を実行します。発行された値はシークレットストアから実行環境の `CLAUDE_CODE_OAUTH_TOKEN` に注入します。値をコマンドライン、設定ファイル、チャットに書く必要はありません。[OAuth 認証](https://code.claude.com/docs/en/authentication)
-3. `services.json` を `services.local.json` にコピーし、サービスごとの `plan` と `use_case` を編集します。この2項目とリリース情報はモデルに送信されます。`feed` には公式リポジトリの `https://github.com/OWNER/REPO/releases.atom` を指定します。`first_run_limit` は初回の各サービスの通知件数（1〜10）、`action_notices` は追加通知の有無です。
+3. `services.json` を `services.local.json` にコピーし、サービスごとの `plan` と `use_case` を編集します。この2項目とリリース情報はモデルに送信されます。HTML には `url`、GitHub Releases Atom には `feed` を1つ指定します。`first_run_limit` は初回の各サービスの対象リリース数（1〜10）、`action_notices` は追加通知の有無です。
 4. `python3 monitor.py --config services.local.json --dry-run` を実行します。既存状態のスナップショット上で未処理分と配信待ちをプレビューします。実フィードとモデルを利用するため、再実行するとモデル利用量が発生し得ます。引数を省略した場合もプレビューです。
 
-CLI は空の一時 HOME・作業ディレクトリで起動します。`--print --tools "" --disallowedTools 'mcp__*' --strict-mcp-config --disable-slash-commands --setting-sources "" --no-session-persistence` を指定し、システム指示は固定、フィードは標準入力の JSON に格納します。子プロセスに渡す環境を限定しています。モデル出力はフィールドを検証し Slack のプレーンテキストで表示します。リンクは Atom 内の同一リポジトリのリリース URL を使用します。期限欄には原文と一致し期限表現を含む引用のみを採用します。内容や適用条件の最終確認には公式リリースを参照してください。[CLI リファレンス](https://code.claude.com/docs/en/cli-reference)
+HTML の項目抽出と各新着の評価には共通の CLI ランナーを使います。空の一時 HOME・作業ディレクトリで `--print --tools "" --disallowedTools 'mcp__*' --strict-mcp-config --disable-slash-commands --setting-sources "" --no-session-persistence` を指定します。取得本文は信頼できないデータとして標準入力の JSON に格納します。子プロセスに渡す環境を限定しています。各変更の根拠が原文に存在することを検証し、生成文は Slack のプレーンテキストで表示します。[CLI リファレンス](https://code.claude.com/docs/en/cli-reference)
 
 ## 日次実行と再試行
 
@@ -45,6 +75,6 @@ CLI は空の一時 HOME・作業ディレクトリで起動します。`--print
 0 9 * * * cd /opt/service-changelog-poc && /usr/bin/python3 monitor.py --config services.local.json --state /var/lib/service-changelog/monitor.sqlite --post
 ```
 
-- 初回はフィード先頭から設定件数だけを要約し、残りを既読として記録します。以降は ETag・Last-Modified による条件付き GET とリリース URL の一意制約を併用します。同じタグの本文編集や並び替えは再通知しません。取得停止中に Atom の掲載範囲から消えたリリースは復元できません。
+- 初回は抽出した先頭から設定件数だけを評価し、残りを既読として記録します。以降は ETag・Last-Modified による条件付き GET と保存した項目 ID を併用します。Atom の ID は従来のリリース URL を利用します。停止中に掲載範囲から消えた更新や、モデルが識別できなかった項目は日報から漏れる場合があります。
 - 新着と取得位置を SQLite にまとめて保存します。要約に失敗した項目は次回再処理し、他のサービスは続行します。ダイジェストと追加通知は配信前に保存し、Slack の `ok` を受け取ったメッセージごとに取り除きます。追加通知は対応するダイジェストの成功後に送ります。
 - 429 と一時的な 5xx は最大3回、短い待機を挟んで送信します。長い Retry-After は次回に持ち越します。失敗時は終了コード 1。取得結果が 304 でも要約・配信待ちを再試行します。送達後の通信断や確認保存前の停止では、Incoming Webhook の性質上、再送が重複する場合があります。並行する配信プロセスは状態ファイルのロックで排他します。

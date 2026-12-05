@@ -3,6 +3,12 @@
   "action_notices": true,
   "services": [
     {
+      "name": "Claude",
+      "url": "https://claude.com/changelog",
+      "plan": "架空の法人契約C（例）",
+      "use_case": "社内ファイルのアップロード制御を検証"
+    },
+    {
       "name": "Claude Code",
       "feed": "https://github.com/anthropics/claude-code/releases.atom",
       "plan": "架空の契約A（例）",
