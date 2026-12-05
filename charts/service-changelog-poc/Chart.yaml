@@ -1,0 +1,11 @@
+apiVersion: v2
+name: service-changelog-poc
+description: Daily service changelog digest
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+kubeVersion: ">=1.27.0-0"
+sources:
+  - https://github.com/kurotch-homelab/service-changelog-poc
+annotations:
+  org.opencontainers.image.source: https://github.com/kurotch-homelab/service-changelog-poc

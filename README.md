@@ -4,6 +4,56 @@
 
 日報は「サービス → 変更カテゴリ → 個々の変更」の順で、各項目に利用への影響と出典を付けます。分類は廃止・互換性、料金・プラン、セキュリティ、新機能・改善、不具合修正、その他です。同じリリース内の変更も個別に分類します。登録した契約・用途から具体的な作業が生じる場合は、理由と次の対応を別の通知で示します。
 
+## Docker でプレビューする
+
+公開先は `ghcr.io/kurotch-homelab/service-changelog-poc:0.1.0`（Linux/amd64）です。最初に架空データで出力を確認できます。
+
+```sh
+image=ghcr.io/kurotch-homelab/service-changelog-poc:0.1.0
+docker pull "$image"
+docker run --rm --network none "$image" --fixture --dry-run
+```
+
+ソースから手元のアーキテクチャ用にビルドする場合は `docker build -t changelog:local .` を実行し、以下の `image` を `changelog:local` に変更します。CLI の再配布許諾を前提にせず、実データの実行時に利用者のコンテナが npm から公式の `@anthropic-ai/claude-code@2.1.337` を一時領域にインストールします。`--claude-version` でこの経路を確認できます。npm への HTTPS 接続と、実行可能な書き込み先 `/tmp` が必要です。[公式インストール手順](https://code.claude.com/docs/en/setup)・[Anthropic 商用規約](https://www.anthropic.com/legal/commercial-terms)
+
+このリポジトリの `services.json` を編集し、シェルに `CLAUDE_CODE_OAUTH_TOKEN` を設定して実データをプレビューします。プレビューはモデルを呼び出し、SQLite の既読状態を保持します。
+
+```sh
+docker volume create changelog-state
+docker run --rm --read-only --tmpfs /tmp:rw,exec \
+  -v changelog-state:/data -v "$PWD/services.json:/config/services.json:ro" \
+  -e CLAUDE_CODE_OAUTH_TOKEN "$image" --config /config/services.json --dry-run
+```
+
+配信する場合だけ、シェルに `SLACK_WEBHOOK_URL` を設定し、同じコマンドの `"$image"` の前に `-e SLACK_WEBHOOK_URL` を加え、末尾を `--post` に変更します。以後も同じボリュームを使います。状態ファイルは `/data/monitor.sqlite` です。
+
+## Helm 3 で日次実行を設定する
+
+Kubernetes 1.27 以降、ReadWriteOnce PVC を割り当てられる StorageClass と Linux/amd64 ノードが必要です。既定は UTC 09:00、スケジュール停止、fixture のプレビューです。
+
+```sh
+chart=oci://ghcr.io/kurotch-homelab/charts/service-changelog-poc
+helm pull "$chart" --version 0.1.0
+helm template digest "$chart" --version 0.1.0
+helm upgrade --install digest "$chart" --version 0.1.0
+kubectl create job --from=cronjob/digest digest-preview
+kubectl logs -f job/digest-preview
+```
+
+実データを確認するには、同じ namespace に既存 Secret を用意し、次の設定で更新します。再度停止中の CronJob から一意の名前で Job を手動作成できます。`--set-file` には契約・用途などの設定のみを渡し、認証情報は Secret に置きます。
+
+```sh
+helm upgrade --install digest "$chart" --version 0.1.0 \
+  --set-file servicesJson=services.json --set fixture=false,oauth.secretName=changelog-auth \
+  --set timeZone=Asia/Tokyo --set-string 'schedule=0 9 * * *'
+```
+
+OAuth の既定キーは `CLAUDE_CODE_OAUTH_TOKEN` です。日次の実配信を開始するときだけ、この更新コマンドに `--set suspend=false,post=true,slack.secretName=changelog-slack` を加えます。Slack の既定キーは `SLACK_WEBHOOK_URL` です。各 Secret のキー名は `oauth.key` と `slack.key` で変更できます。重複実行は `Forbid` で抑止します。手動 Job はスケジュールと重ならないよう停止中に実行してください。
+
+既存 PVC を使う場合は `--set persistence.existingClaim=CLAIM` を指定します。chart が作成した PVC はアンインストール時に削除されるため、状態を残すには事前にバックアップするか既存 PVC を使います。独自イメージはクラスタが取得できるレジストリに push して `image.repository` と `image.tag` を指定します。kind では `kind load docker-image changelog:local` と `--set image.repository=changelog,image.tag=local` も使えます。別アーキテクチャ用には `nodeSelector.kubernetes\.io/arch` も変更してください。chart を手元から使う場合は `"$chart" --version 0.1.0` を `./charts/service-changelog-poc` に置き換えます。
+
+リリース担当者は chart の version と appVersion を同じ未使用のバージョンに更新し、検証済みのコミットに対応する `vX.Y.Z` タグを push します。GitHub-hosted runner がテスト後にイメージと OCI chart を GHCR に公開します。リリースタグは再利用せず、作成権限は信頼する担当者に限定してください。初回公開では両パッケージの visibility を Public に設定し、匿名 pull のジョブを確認します。
+
 ## HTML の更新履歴を登録する
 
 `services.json` の `services` に次の形式で追加します。契約と用途は架空の記入例です。

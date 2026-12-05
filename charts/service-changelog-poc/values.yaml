@@ -1,0 +1,28 @@
+schedule: "0 9 * * *"
+timeZone: Etc/UTC
+suspend: true
+fixture: true
+post: false
+image:
+  repository: ghcr.io/kurotch-homelab/service-changelog-poc
+  tag: "" # Defaults to Chart.appVersion.
+  pullPolicy: IfNotPresent
+nodeSelector:
+  kubernetes.io/os: linux
+  kubernetes.io/arch: amd64
+oauth:
+  secretName: ""
+  key: CLAUDE_CODE_OAUTH_TOKEN
+slack:
+  secretName: ""
+  key: SLACK_WEBHOOK_URL
+# Pass --set-file servicesJson=services.json to replace the bundled sample.
+servicesJson: ""
+persistence:
+  existingClaim: ""
+  size: 1Gi
+  storageClassName: null # null uses the default provisioner
+resources:
+  requests:
+    cpu: 100m
+    memory: 256Mi
