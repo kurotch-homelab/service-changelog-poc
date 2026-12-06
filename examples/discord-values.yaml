@@ -1,0 +1,10 @@
+# Existing Secrets. Unsuspend after checking a manual run.
+fixture: false
+post: true
+oauth:
+  secretName: changelog-model
+discord:
+  secretName: changelog-discord
+# Optional separate destination for action and decision notices.
+discordAction:
+  secretName: changelog-discord-actions

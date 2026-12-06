@@ -12,6 +12,7 @@ helm template digest "$tmp"/*.tgz > "$tmp/default.yaml"
 helm template daily "$chart" --set fixture=false,post=true,oauth.secretName=model,slack.secretName=delivery \
   --set persistence.existingClaim=my-state,timeZone=Asia/Tokyo,image.repository=local/test,image.tag=custom \
   --set-string 'schedule=15 10 * * *' --set-file servicesJson=examples/rollout.json > "$tmp/custom.yaml"
+helm template digest "$chart" -f examples/discord-values.yaml > "$tmp/discord.yaml"
 /usr/bin/python3 - "$tmp" "$chart" <<'PY'
 import json, pathlib, sys, yaml
 tmp, chart = map(pathlib.Path, sys.argv[1:])
@@ -43,6 +44,13 @@ for name in ("default", "custom"):
         assert (cron["schedule"], cron["timeZone"]) == ("15 10 * * *", "Asia/Tokyo")
         assert {e["name"]:e["valueFrom"]["secretKeyRef"]["name"] for e in container["env"]} == {
             "CLAUDE_CODE_OAUTH_TOKEN":"model", "SLACK_WEBHOOK_URL":"delivery"}
+cron = next(d for d in yaml.safe_load_all((tmp / "discord.yaml").read_text()) if d["kind"] == "CronJob")
+container, = cron["spec"]["jobTemplate"]["spec"]["template"]["spec"]["containers"]
+assert "--post" in container["args"]
+refs = {e["name"]:e["valueFrom"]["secretKeyRef"] for e in container["env"]}
+assert refs == {key: {"name": name, "key": key} for key, name in [
+    ("CLAUDE_CODE_OAUTH_TOKEN", "changelog-model"), ("DISCORD_WEBHOOK_URL", "changelog-discord"),
+    ("DISCORD_ACTION_WEBHOOK_URL", "changelog-discord-actions")]}
 print("Packaged defaults and live overrides match image, config, credentials and state mounts.")
 PY
 
