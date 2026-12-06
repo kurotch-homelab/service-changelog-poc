@@ -28,6 +28,10 @@ FEED = re.compile(r"https://github\.com/([\w.-]+/[\w.-]+)/releases\.atom")
 LIMIT = 2 * 1024 * 1024
 
 
+class RateLimited(Problem):
+    """The webhook needs a later attempt."""
+
+
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, *args):
         return None
@@ -47,6 +51,8 @@ def request(req):
             with exc:
                 if exc.code == 304 and req.get_method() == "GET":
                     return None, exc.headers
+                if exc.code == 429 and attempt == 2:
+                    raise RateLimited("HTTP 429") from None
                 if exc.code not in (429, 500, 502, 503, 504) or attempt == 2:
                     raise Problem(f"HTTP {exc.code}") from None
                 retry_after = exc.headers.get("Retry-After")
@@ -61,7 +67,7 @@ def request(req):
                     except (TypeError, ValueError, OverflowError):
                         seconds = -1
                     if not 0 <= seconds <= 30:
-                        raise Problem("server requested a later retry") from None
+                        raise RateLimited("server requested a later retry") from None
                     delay = max(delay, seconds)
         except (OSError, http.client.HTTPException):
             if attempt == 2 or req.get_method() == "POST":
@@ -407,6 +413,8 @@ def run(db, config, loader, analyze, deliver, discover=model_json, discord=False
                 deliver(body)
         except Problem as exc:
             failure(f"Webhook 配信 #{mid}", exc)
+            if discord and isinstance(exc, RateLimited):
+                break
             continue
         with db:
             db.execute("DELETE FROM messages WHERE id=?", (mid,))

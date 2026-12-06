@@ -84,6 +84,18 @@ class WebhookCLI(unittest.TestCase):
         self.assertEqual(self.calls[0], self.calls[1])
         self.assertTrue(all(url == self.digest + "?wait=true" for url, _ in self.calls))
 
+    def test_long_rate_limit_defers_other_queued_digests(self):
+        with contextlib.closing(sqlite3.connect(self.state)) as db:
+            db.execute("INSERT INTO messages SELECT 3,NULL,body FROM messages WHERE id=1")
+            db.commit()
+        self.replies = [urllib.error.HTTPError(self.digest, 429, "", {"Retry-After": "42.5"}, None)]
+        with patch.object(m.time, "sleep") as sleep:
+            self.assertEqual(m.main(), 1)
+            sleep.assert_not_called()
+        self.assertEqual(len(self.calls), 1)
+        self.assertEqual(m.main(), 0)
+        self.assertEqual(self.calls[0], self.calls[1])
+
     def test_both_select_slack(self):
         self.env["SLACK_WEBHOOK_URL"] = self.slack
         self.replies = [b"ok", b"ok"]
