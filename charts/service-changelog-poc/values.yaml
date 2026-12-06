@@ -26,3 +26,9 @@ resources:
   requests:
     cpu: 100m
     memory: 256Mi
+discord:
+  secretName: ""
+  key: DISCORD_WEBHOOK_URL
+discordAction:
+  secretName: ""
+  key: DISCORD_ACTION_WEBHOOK_URL

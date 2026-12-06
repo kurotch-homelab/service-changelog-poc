@@ -1,15 +1,15 @@
 # service-changelog-poc
 
-公式の更新履歴を読み、情シス向けの日本語 Slack 日報を作ります。通常の HTML ページは URL を登録すると、Claude Code CLI が本文から個々のリリースを抽出します。既定の設定は Claude の HTML 更新履歴と、Claude Code・GitHub CLI の公式 Atom です。[Claude の更新履歴](https://claude.com/changelog)
+公式の更新履歴を読み、情シス向けの日本語の日報（Slack または Discord）を作ります。通常の HTML ページは URL を登録すると、Claude Code CLI が本文から個々のリリースを抽出します。既定の設定は Claude の HTML 更新履歴と、Claude Code・GitHub CLI の公式 Atom です。[Claude の更新履歴](https://claude.com/changelog)
 
 日報は「サービス → 変更カテゴリ → 個々の変更」の順で、各項目に利用への影響と出典を付けます。分類は廃止・互換性、料金・プラン、セキュリティ、新機能・改善、不具合修正、その他です。同じリリース内の変更も個別に分類します。登録した契約・用途から具体的な作業が生じる場合は、理由と次の対応を別の通知で示します。
 
 ## Docker でプレビューする
 
-公開先は `ghcr.io/kurotch-homelab/service-changelog-poc:0.1.0`（Linux/amd64）です。最初に架空データで出力を確認できます。
+公開先は `ghcr.io/kurotch-homelab/service-changelog-poc:0.2.0`（Linux/amd64）です。最初に架空データで出力を確認できます。
 
 ```sh
-image=ghcr.io/kurotch-homelab/service-changelog-poc:0.1.0
+image=ghcr.io/kurotch-homelab/service-changelog-poc:0.2.0
 docker pull "$image"
 docker run --rm --network none "$image" --fixture --dry-run
 ```
@@ -27,15 +27,20 @@ docker run --rm --read-only --tmpfs /tmp:rw,exec \
 
 配信する場合だけ、シェルに `SLACK_WEBHOOK_URL` を設定し、同じコマンドの `"$image"` の前に `-e SLACK_WEBHOOK_URL` を加え、末尾を `--post` に変更します。以後も同じボリュームを使います。状態ファイルは `/data/monitor.sqlite` です。
 
+Discord だけで運用する場合は、同じ Docker コマンドに `-e DISCORD_WEBHOOK_URL` を付けて `--post` を指定します。対応・判断依頼は `action_notices: true` のとき、日報の送信成功後に別メッセージで届きます。専用チャンネルを使う場合は `-e DISCORD_ACTION_WEBHOOK_URL` も渡してください。省略時は日報と同じ URL を使います。両サービスの URL が設定されている場合は Slack のみに配信します。URL は実行環境から渡し、設定ファイルや Helm values に記録しないでください。
+
+Discord には公式リンクを添えた `content` と `allowed_mentions: {"parse":[]}` を送ります。長い日報は最大 2,000 UTF-16 コード単位で分割します。`wait=true` の応答ごとに SQLite に次の位置を保存し、通常の再実行では未確認の部分から再開します。応答が失われた場合や、受理直後の記録前に停止した場合は重複する可能性があります。429 は秒数を示す `Retry-After` または `retry_after` に従い、30 秒を超える待機は次回実行に持ち越します。[Webhook](https://docs.discord.com/developers/resources/webhook#execute-webhook)・[メンション](https://docs.discord.com/developers/resources/message#allowed-mentions-object)・[レート制限](https://docs.discord.com/developers/topics/rate-limits)
+
+
 ## Helm 3 で日次実行を設定する
 
 Kubernetes 1.27 以降、ReadWriteOnce PVC を割り当てられる StorageClass と Linux/amd64 ノードが必要です。既定は UTC 09:00、スケジュール停止、fixture のプレビューです。
 
 ```sh
 chart=oci://ghcr.io/kurotch-homelab/charts/service-changelog-poc
-helm pull "$chart" --version 0.1.0
-helm template digest "$chart" --version 0.1.0
-helm upgrade --install digest "$chart" --version 0.1.0
+helm pull "$chart" --version 0.2.0
+helm template digest "$chart" --version 0.2.0
+helm upgrade --install digest "$chart" --version 0.2.0
 kubectl create job --from=cronjob/digest digest-preview
 kubectl logs -f job/digest-preview
 ```
@@ -43,14 +48,16 @@ kubectl logs -f job/digest-preview
 実データを確認するには、同じ namespace に既存 Secret を用意し、次の設定で更新します。再度停止中の CronJob から一意の名前で Job を手動作成できます。`--set-file` には契約・用途などの設定のみを渡し、認証情報は Secret に置きます。
 
 ```sh
-helm upgrade --install digest "$chart" --version 0.1.0 \
+helm upgrade --install digest "$chart" --version 0.2.0 \
   --set-file servicesJson=services.json --set fixture=false,oauth.secretName=changelog-auth \
   --set timeZone=Asia/Tokyo --set-string 'schedule=0 9 * * *'
 ```
 
 OAuth の既定キーは `CLAUDE_CODE_OAUTH_TOKEN` です。日次の実配信を開始するときだけ、この更新コマンドに `--set suspend=false,post=true,slack.secretName=changelog-slack` を加えます。Slack の既定キーは `SLACK_WEBHOOK_URL` です。各 Secret のキー名は `oauth.key` と `slack.key` で変更できます。重複実行は `Forbid` で抑止します。手動 Job はスケジュールと重ならないよう停止中に実行してください。
 
-既存 PVC を使う場合は `--set persistence.existingClaim=CLAIM` を指定します。chart が作成した PVC はアンインストール時に削除されるため、状態を残すには事前にバックアップするか既存 PVC を使います。独自イメージはクラスタが取得できるレジストリに push して `image.repository` と `image.tag` を指定します。kind では `kind load docker-image changelog:local` と `--set image.repository=changelog,image.tag=local` も使えます。別アーキテクチャ用には `nodeSelector.kubernetes\.io/arch` も変更してください。chart を手元から使う場合は `"$chart" --version 0.1.0` を `./charts/service-changelog-poc` に置き換えます。
+Discord 用の Secret 参照例は `examples/discord-values.yaml` にあります。既存 Secret に同名の環境変数キーを用意し、`helm template digest "$chart" --version 0.2.0 -f examples/discord-values.yaml` で確認します。`discordAction` を省略すると日報チャンネルに対応依頼を送ります。キー名は `discord.key` と `discordAction.key` で変更できます。
+
+既存 PVC を使う場合は `--set persistence.existingClaim=CLAIM` を指定します。chart が作成した PVC はアンインストール時に削除されるため、状態を残すには事前にバックアップするか既存 PVC を使います。独自イメージはクラスタが取得できるレジストリに push して `image.repository` と `image.tag` を指定します。kind では `kind load docker-image changelog:local` と `--set image.repository=changelog,image.tag=local` も使えます。別アーキテクチャ用には `nodeSelector.kubernetes\.io/arch` も変更してください。chart を手元から使う場合は `"$chart" --version 0.2.0` を `./charts/service-changelog-poc` に置き換えます。
 
 リリース担当者は chart の version と appVersion を同じ未使用のバージョンに更新し、検証済みのコミットに対応する `vX.Y.Z` タグを push します。GitHub-hosted runner がテスト後にイメージと OCI chart を GHCR に公開します。リリースタグは再利用せず、作成権限は信頼する担当者に限定してください。初回公開では両パッケージの visibility を Public に設定し、匿名 pull のジョブを確認します。
 
@@ -136,16 +143,16 @@ fixture は通信・認証・状態保存を使わず、本体と同じ抽出検
 3. `services.json` を `services.local.json` にコピーし、サービスごとの `plan` と `use_case` を編集します。この2項目とリリース情報はモデルに送信されます。HTML には `url`、GitHub Releases Atom には `feed` を1つ指定します。`first_run_limit` は初回の各サービスの対象リリース数（1〜10）、`action_notices` は追加通知の有無です。
 4. `python3 monitor.py --config services.local.json --dry-run` を実行します。既存状態のスナップショット上で未処理分と配信待ちをプレビューします。実フィードとモデルを利用するため、再実行するとモデル利用量が発生し得ます。引数を省略した場合もプレビューです。
 
-HTML の項目抽出と各新着の評価には共通の CLI ランナーを使います。空の一時 HOME・作業ディレクトリで `--print --tools "" --disallowedTools 'mcp__*' --strict-mcp-config --disable-slash-commands --setting-sources "" --no-session-persistence` を指定します。取得本文は信頼できないデータとして標準入力の JSON に格納します。子プロセスに渡す環境を限定しています。各変更の根拠が原文に存在することを検証し、生成文は Slack のプレーンテキストで表示します。[CLI リファレンス](https://code.claude.com/docs/en/cli-reference)
+HTML の項目抽出と各新着の評価には共通の CLI ランナーを使います。空の一時 HOME・作業ディレクトリで `--print --tools "" --disallowedTools 'mcp__*' --strict-mcp-config --disable-slash-commands --setting-sources "" --no-session-persistence` を指定します。取得本文は信頼できないデータとして標準入力の JSON に格納します。子プロセスに渡す環境を限定しています。各変更の根拠が原文に存在することを検証し、生成文は Slack ではプレーンテキストで表示し、Discord ではメンションを無効にします。[CLI リファレンス](https://code.claude.com/docs/en/cli-reference)
 
 ## 日次実行と再試行
 
-配信する場合のみ Slack Incoming Webhook を用意し、実行環境に `SLACK_WEBHOOK_URL` を注入します。以下は毎日 09:00（スケジューラーの現地時刻）に実行するための cron 記述例です。導入先の絶対パスと CLI の PATH を合わせ、同じ状態ファイルを継続利用してください。
+配信する場合のみ実行環境に Slack または Discord の Webhook URL を注入します。以下は毎日 09:00（スケジューラーの現地時刻）に実行するための cron 記述例です。導入先の絶対パスと CLI の PATH を合わせ、同じ状態ファイルを継続利用してください。
 
 ```cron
 0 9 * * * cd /opt/service-changelog-poc && /usr/bin/python3 monitor.py --config services.local.json --state /var/lib/service-changelog/monitor.sqlite --post
 ```
 
 - 初回は抽出した先頭から設定件数だけを評価し、残りを既読として記録します。以降は ETag・Last-Modified による条件付き GET と保存した項目 ID を併用します。Atom の ID は従来のリリース URL を利用します。停止中に掲載範囲から消えた更新や、モデルが識別できなかった項目は日報から漏れる場合があります。
-- 新着と取得位置を SQLite にまとめて保存します。要約に失敗した項目は次回再処理し、他のサービスは続行します。ダイジェストと追加通知は配信前に保存し、Slack の `ok` を受け取ったメッセージごとに取り除きます。追加通知は対応するダイジェストの成功後に送ります。
+- 新着と取得位置を SQLite にまとめて保存します。要約に失敗した項目は次回再処理し、他のサービスは続行します。ダイジェストと追加通知は配信前に保存し、Slack の `ok` または Discord のメッセージ ID を確認して取り除きます。追加通知は対応するダイジェストの成功後に送ります。
 - 429 と一時的な 5xx は最大3回、短い待機を挟んで送信します。長い Retry-After は次回に持ち越します。失敗時は終了コード 1。取得結果が 304 でも要約・配信待ちを再試行します。送達後の通信断や確認保存前の停止では、Incoming Webhook の性質上、再送が重複する場合があります。並行する配信プロセスは状態ファイルのロックで排他します。

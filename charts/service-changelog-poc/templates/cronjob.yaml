@@ -48,11 +48,26 @@ spec:
                       name: {{ required "Set oauth.secretName for live sources" .Values.oauth.secretName | quote }}
                       key: {{ required "Set oauth.key" .Values.oauth.key | quote }}
                 {{- if .Values.post }}
+                {{- if .Values.slack.secretName }}
                 - name: SLACK_WEBHOOK_URL
                   valueFrom:
                     secretKeyRef:
-                      name: {{ required "Set slack.secretName for posting" .Values.slack.secretName | quote }}
+                      name: {{ .Values.slack.secretName | quote }}
                       key: {{ required "Set slack.key" .Values.slack.key | quote }}
+                {{- else }}
+                - name: DISCORD_WEBHOOK_URL
+                  valueFrom:
+                    secretKeyRef:
+                      name: {{ required "Set slack.secretName or discord.secretName for posting" .Values.discord.secretName | quote }}
+                      key: {{ required "Set discord.key" .Values.discord.key | quote }}
+                {{- with .Values.discordAction.secretName }}
+                - name: DISCORD_ACTION_WEBHOOK_URL
+                  valueFrom:
+                    secretKeyRef:
+                      name: {{ . | quote }}
+                      key: {{ required "Set discordAction.key" $.Values.discordAction.key | quote }}
+                {{- end }}
+                {{- end }}
                 {{- end }}
               {{- end }}
               securityContext:

@@ -21,6 +21,7 @@ import urllib.request
 import xml.etree.ElementTree as ET
 from html_source import Page, Problem, safe_page
 import rollout
+import discord_delivery
 
 ROOT = Path(__file__).resolve().parent
 FEED = re.compile(r"https://github\.com/([\w.-]+/[\w.-]+)/releases\.atom")
@@ -49,10 +50,19 @@ def request(req):
                 if exc.code not in (429, 500, 502, 503, 504) or attempt == 2:
                     raise Problem(f"HTTP {exc.code}") from None
                 retry_after = exc.headers.get("Retry-After")
+                if exc.code == 429 and retry_after is None:
+                    try:
+                        retry_after = json.loads(exc.read(4096))["retry_after"]
+                    except (ValueError, TypeError, KeyError):
+                        pass
                 if retry_after is not None:
-                    if not retry_after.isdigit() or int(retry_after) > 30:
+                    try:
+                        seconds = float(retry_after)
+                    except (TypeError, ValueError, OverflowError):
+                        seconds = -1
+                    if not 0 <= seconds <= 30:
                         raise Problem("server requested a later retry") from None
-                    delay = max(delay, int(retry_after))
+                    delay = max(delay, seconds)
         except (OSError, http.client.HTTPException):
             if attempt == 2 or req.get_method() == "POST":
                 raise Problem("network error") from None
@@ -304,7 +314,7 @@ def supersede(db, revisions):
         if not keep:
             db.execute("DELETE FROM messages WHERE id=?", (mid,))
         elif len(keep) != len(rows):  # Only digests contain multiple changes.
-            db.execute("UPDATE messages SET body=?,items=? WHERE id=?", (digest_body(keep), json.dumps(keep), mid))
+            db.execute("UPDATE messages SET discord_next=0,body=?,items=? WHERE id=?", (digest_body(keep), json.dumps(keep), mid))
 
 
 def enqueue(db, batch, notices):
@@ -352,7 +362,7 @@ def preview(body):
         print(block["text"]["text"] if "text" in block else block["elements"][0]["text"])
 
 
-def run(db, config, loader, analyze, deliver, discover=model_json):
+def run(db, config, loader, analyze, deliver, discover=model_json, discord=False):
     ok = True
 
     def failure(stage, exc):
@@ -378,15 +388,25 @@ def run(db, config, loader, analyze, deliver, discover=model_json):
             batch.append((service, item, a, json.loads(prior) if prior is not None else None))
     enqueue(db, batch, config["action_notices"])
     pending = {r[0] for r in db.execute("SELECT link FROM releases WHERE pending IS NOT NULL")}
-    for mid, parent, body, raw in db.execute("SELECT id,parent,body,items FROM messages ORDER BY id").fetchall():
+    messages = db.execute("SELECT id,parent,body,items,discord_next FROM messages ORDER BY id").fetchall()
+    for mid, parent, body, raw, next_chunk in messages:
         if raw and any(row["key"] in pending for row in json.loads(raw)):
             continue
         if parent and db.execute("SELECT 1 FROM messages WHERE id=?", (parent,)).fetchone():
             continue
         try:
-            deliver(body)
+            if discord:
+                for index, content in enumerate(discord_delivery.chunks(body)):
+                    if index >= next_chunk:
+                        discord_delivery.post(content, parent is not None, request)
+                        with db:
+                            db.execute("UPDATE messages SET discord_next=? WHERE id=?", (index + 1, mid))
+            elif next_chunk and deliver is post:
+                raise Problem("partially delivered Discord message requires Discord")
+            else:
+                deliver(body)
         except Problem as exc:
-            failure(f"Slack 配信 #{mid}", exc)
+            failure(f"Webhook 配信 #{mid}", exc)
             continue
         with db:
             db.execute("DELETE FROM messages WHERE id=?", (mid,))
@@ -416,6 +436,8 @@ def database(path, persist):
                 db.execute(f"ALTER TABLE releases ADD COLUMN {name} TEXT")
         if "items" not in {r[1] for r in db.execute("PRAGMA table_info(messages)")}:
             db.execute("ALTER TABLE messages ADD COLUMN items TEXT")
+        if "discord_next" not in {r[1] for r in db.execute("PRAGMA table_info(messages)")}:
+            db.execute("ALTER TABLE messages ADD COLUMN discord_next INTEGER NOT NULL DEFAULT 0")
         db.commit()
         yield db
 
@@ -446,7 +468,7 @@ def main():
     parser = argparse.ArgumentParser()
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--dry-run", action="store_true", help="preview (default)")
-    mode.add_argument("--post", action="store_true", help="send to Slack and save progress")
+    mode.add_argument("--post", action="store_true", help="send to the configured webhook and save progress")
     parser.add_argument("--fixture", action="store_true")
     parser.add_argument("--state", type=Path, default=ROOT / ".state/monitor.sqlite")
     parser.add_argument("--config", type=Path, default=ROOT / "services.json")
@@ -479,7 +501,8 @@ def main():
             return fixture[data["page"]]["discovery"]
 
     with database(None if args.fixture else args.state, args.post) as db:
-        return 0 if run(db, cfg, loader, analyze, post if args.post else preview, discover) else 1
+        discord = bool(args.post and os.environ.get("DISCORD_WEBHOOK_URL") and not os.environ.get("SLACK_WEBHOOK_URL"))
+        return 0 if run(db, cfg, loader, analyze, post if args.post else preview, discover, discord) else 1
 
 
 if __name__ == "__main__":
