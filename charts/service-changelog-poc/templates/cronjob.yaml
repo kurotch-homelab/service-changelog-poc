@@ -1,0 +1,77 @@
+{{- if gt (len .Release.Name) 52 }}{{ fail "CronJob release name must be 52 characters or fewer" }}{{ end }}
+{{- if and .Values.fixture .Values.post }}{{ fail "Posting requires fixture=false" }}{{ end }}
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ .Release.Name }}
+spec:
+  schedule: {{ .Values.schedule | quote }}
+  timeZone: {{ .Values.timeZone | quote }}
+  suspend: {{ .Values.suspend }}
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      template:
+        spec:
+          nodeSelector:
+            {{- toYaml .Values.nodeSelector | nindent 12 }}
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+            fsGroup: 1000
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: monitor
+              image: {{ printf "%s:%s" .Values.image.repository (default .Chart.AppVersion .Values.image.tag) | quote }}
+              imagePullPolicy: {{ .Values.image.pullPolicy }}
+              args:
+                - --config
+                - /config/services.json
+                - --state
+                - /data/monitor.sqlite
+                - {{ ternary "--post" "--dry-run" .Values.post }}
+                {{- if .Values.fixture }}
+                - --fixture
+                {{- end }}
+              {{- if not .Values.fixture }}
+              env:
+                - name: CLAUDE_CODE_OAUTH_TOKEN
+                  valueFrom:
+                    secretKeyRef:
+                      name: {{ required "Set oauth.secretName for live sources" .Values.oauth.secretName | quote }}
+                      key: {{ required "Set oauth.key" .Values.oauth.key | quote }}
+                {{- if .Values.post }}
+                - name: SLACK_WEBHOOK_URL
+                  valueFrom:
+                    secretKeyRef:
+                      name: {{ required "Set slack.secretName for posting" .Values.slack.secretName | quote }}
+                      key: {{ required "Set slack.key" .Values.slack.key | quote }}
+                {{- end }}
+              {{- end }}
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
+              resources:
+                {{- toYaml .Values.resources | nindent 16 }}
+              volumeMounts:
+                - {name: config, mountPath: /config, readOnly: true}
+                - {name: state, mountPath: /data}
+                - {name: tmp, mountPath: /tmp}
+          volumes:
+            - name: config
+              configMap:
+                name: {{ .Release.Name }}
+            - name: state
+              persistentVolumeClaim:
+                claimName: {{ default .Release.Name .Values.persistence.existingClaim | quote }}
+            - name: tmp
+              emptyDir: {}

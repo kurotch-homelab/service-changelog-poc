@@ -1,0 +1,89 @@
+name: Package
+on:
+  pull_request:
+  push:
+    tags: ['v*.*.*']
+
+permissions:
+  contents: read
+
+env:
+  IMAGE: ghcr.io/kurotch-homelab/service-changelog-poc
+  CHART: charts/service-changelog-poc
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: azure/setup-helm@1a275c3b69536ee54be43f2070a358922e12c8d4 # v4
+        with:
+          version: v3.19.4
+      - run: python3 -m unittest
+      - run: docker build -t digest:test .
+      - run: bash scripts/check-package.sh digest:test
+
+  publish:
+    needs: verify
+    if: github.event_name == 'push' && github.ref_type == 'tag' && github.repository == 'kurotch-homelab/service-changelog-poc'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    concurrency: publish-${{ github.ref }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: azure/setup-helm@1a275c3b69536ee54be43f2070a358922e12c8d4 # v4
+        with:
+          version: v3.19.4
+      - name: Validate release and build
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$(yq -r .version "$CHART/Chart.yaml")" == "$version" ]]
+          [[ "$(yq -r .appVersion "$CHART/Chart.yaml")" == "$version" ]]
+          docker build --label org.opencontainers.image.version="$version" --label org.opencontainers.image.revision="$GITHUB_SHA" -t "$IMAGE:$version" .
+          bash scripts/check-package.sh "$IMAGE:$version"
+          helm package "$CHART"
+      - name: Publish tested image and chart
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          printf '%s' "$GH_TOKEN" | helm registry login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          # A release must use fresh tags in both packages, including after a partial push.
+          for pkg in service-changelog-poc charts%2Fservice-changelog-poc; do
+            endpoint="orgs/$GITHUB_REPOSITORY_OWNER/packages/container/$pkg/versions"
+            code=$(curl -sS -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $GH_TOKEN" "$GITHUB_API_URL/$endpoint")
+            case "$code" in
+              404) continue ;;
+              200) gh api --paginate "$endpoint" --jq '.[].metadata.container.tags[]?' > "$RUNNER_TEMP/tags" ;;
+              *) echo "Unable to check existing versions for $pkg (HTTP $code)" >&2; exit 1 ;;
+            esac
+            if grep -Fxq "$version" "$RUNNER_TEMP/tags"; then
+              echo "$pkg:$version already exists" >&2
+              exit 1
+            fi
+          done
+          docker push "$IMAGE:$version"
+          helm push "service-changelog-poc-$version.tgz" oci://ghcr.io/kurotch-homelab/charts
+  public-pull:
+    needs: publish
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: azure/setup-helm@1a275c3b69536ee54be43f2070a358922e12c8d4 # v4
+        with:
+          version: v3.19.4
+      - name: Pull without credentials
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          export DOCKER_CONFIG="$(mktemp -d)" HELM_REGISTRY_CONFIG="$RUNNER_TEMP/anonymous.json"
+          status=0
+          docker pull "$IMAGE:$version" && docker run --rm --network none "$IMAGE:$version" --fixture --dry-run || status=1
+          helm pull oci://ghcr.io/kurotch-homelab/charts/service-changelog-poc --version "$version" && helm template digest "service-changelog-poc-$version.tgz" || status=1
+          exit "$status"

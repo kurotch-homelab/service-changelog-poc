@@ -1,0 +1,24 @@
+{
+  "first_run_limit": 2,
+  "action_notices": true,
+  "services": [
+    {
+      "name": "Claude",
+      "url": "https://claude.com/changelog",
+      "plan": "架空の法人契約C（例）",
+      "use_case": "社内ファイルのアップロード制御を検証"
+    },
+    {
+      "name": "Claude Code",
+      "feed": "https://github.com/anthropics/claude-code/releases.atom",
+      "plan": "架空の契約A（例）",
+      "use_case": "開発端末での対話型コードレビュー"
+    },
+    {
+      "name": "GitHub CLI",
+      "feed": "https://github.com/cli/cli/releases.atom",
+      "plan": "架空の契約B（例）",
+      "use_case": "夜間CIでのリリース一覧取得"
+    }
+  ]
+}
